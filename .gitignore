@@ -1,0 +1,57 @@
+# Environment & Secrets
+.env
+.env.local
+
+# Python venv
+.venv/
+venv/
+mm_agent_venv/
+mm_agent_py311/
+backend/mm_agent_py311/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.Python
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Frontend (when built)
+frontend/node_modules/
+frontend/dist/
+frontend/.next/
+
+# Misc
+.DS_Store
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.env
+venv/
+.env.*
+*.log
+
+# VSCode
+.vscode/
+
+# OS
+.DS_Store
+
+# Testing
+.pytest_cache/
+
+# LangSmith
+.langsmith/
+
+# Docker
+*.pid

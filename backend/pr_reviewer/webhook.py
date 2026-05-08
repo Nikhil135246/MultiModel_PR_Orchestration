@@ -1,0 +1,83 @@
+import json
+from fastapi import FastAPI, Request, HTTPException
+
+# Import custom GitHub helper functions
+from . import github as gh
+
+# Import PR review pipeline logic
+from . import pipeline
+
+
+# Create FastAPI application instance
+app = FastAPI(title="PR Code Reviewer")
+
+
+# Webhook endpoint that GitHub will call
+
+@app.post("/webhook")
+# type anottaiono variable: Type (request: Request) 
+async def handle_webhook(request: Request):
+    """Main webhook endpoint for GitHub PR events."""
+
+    # Read raw request body sent by GitHub
+    payload_body = await request.body()
+
+    # Get GitHub webhook signature from headers
+    signature = request.headers.get("X-Hub-Signature-256", "")
+
+    # Verify request is actually from GitHub
+    if not gh.verify_github_signature(payload_body, signature):
+        print("❌ Invalid GitHub signature")
+        raise HTTPException(status_code=401, detail="Invalid signature")
+
+    # Convert JSON payload into Python dictionary
+    try:
+        payload = json.loads(payload_body)
+
+    # Handle invalid JSON payload
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON")
+
+    # Get GitHub event action
+    action = payload.get("action")
+
+    # Ignore events other than PR opened or updated
+    if action not in ["opened", "synchronize"]:
+        print(f"[IGNORED] Action: {action}")
+        return {"status": "ignored", "reason": f"action={action}"}
+
+    # Get pull request data
+    pr = payload.get("pull_request", {})
+
+    # Ensure PR data exists
+    if not pr:
+        raise HTTPException(status_code=400, detail="No PR data in webhook")
+
+    # Extract repository name
+    repo_full_name = payload["repository"]["full_name"]
+
+    # Extract PR number
+    pr_number = pr["number"]
+
+    # Extract PR title
+    pr_title = pr["title"]
+
+    # Extract PR description/body
+    pr_description = pr.get("body", "")
+
+    # Run automated PR review pipeline
+    return pipeline.run_pr_review(
+        repo_full_name,
+        pr_number,
+        pr_title,
+        pr_description
+    )
+
+
+# Simple health-check endpoint
+@app.get("/health")
+def health():
+    """Health check endpoint."""
+
+    # Return service status
+    return {"status": "ok", "service": "PR Code Reviewer MVP"}
