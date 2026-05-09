@@ -1,4 +1,13 @@
+"""
+FastAPI webhook handler — receives GitHub PR events and triggers the
+async review pipeline.
+
+Startup/shutdown events initialise and tear down the LLM orchestrator.
+"""
+
 import json
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request, HTTPException
 
 # Import custom GitHub helper functions
@@ -7,15 +16,29 @@ from . import github as gh
 # Import PR review pipeline logic
 from . import pipeline
 
+# Import LLM orchestration layer
+from . import llm as llm_layer
+
+
+# ── Lifespan: init / shutdown ───────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialise LLM providers on startup, close them on shutdown."""
+    llm_layer.setup_from_config()
+    print(f"🚀 LLM orchestrator ready — {len(llm_layer.get_provider_keys())} provider(s)")
+    yield
+    await llm_layer.shutdown()
+    print("🛑 LLM orchestrator shut down")
+
 
 # Create FastAPI application instance
-app = FastAPI(title="PR Code Reviewer")
+app = FastAPI(title="PR Code Reviewer", lifespan=lifespan)
 
 
-# Webhook endpoint that GitHub will call
+# ── Webhook endpoint ────────────────────────────────────────────
 
 @app.post("/webhook")
-# type anottaiono variable: Type (request: Request) 
 async def handle_webhook(request: Request):
     """Main webhook endpoint for GitHub PR events."""
 
@@ -65,8 +88,8 @@ async def handle_webhook(request: Request):
     # Extract PR description/body
     pr_description = pr.get("body", "")
 
-    # Run automated PR review pipeline
-    return pipeline.run_pr_review(
+    # Run automated PR review pipeline (now async)
+    return await pipeline.run_pr_review(
         repo_full_name,
         pr_number,
         pr_title,
@@ -74,10 +97,19 @@ async def handle_webhook(request: Request):
     )
 
 
-# Simple health-check endpoint
+# ── Health + metrics endpoints ──────────────────────────────────
+
 @app.get("/health")
 def health():
-    """Health check endpoint."""
+    """Health check endpoint with LLM orchestrator status."""
+    return {
+        "status": "ok",
+        "service": "PR Code Reviewer",
+        "llm": llm_layer.get_health(),
+    }
 
-    # Return service status
-    return {"status": "ok", "service": "PR Code Reviewer MVP"}
+
+@app.get("/metrics")
+def metrics():
+    """Return LLM orchestrator metrics."""
+    return llm_layer.get_metrics()
