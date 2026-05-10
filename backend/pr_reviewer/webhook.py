@@ -5,10 +5,12 @@ async review pipeline.
 Startup/shutdown events initialise and tear down the LLM orchestrator.
 """
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import JSONResponse
 
 # Import custom GitHub helper functions
 from . import github as gh
@@ -88,13 +90,20 @@ async def handle_webhook(request: Request):
     # Extract PR description/body
     pr_description = pr.get("body", "")
 
-    # Run automated PR review pipeline (now async)
-    return await pipeline.run_pr_review(
-        repo_full_name,
-        pr_number,
-        pr_title,
-        pr_description
-    )
+    # Run automated PR review pipeline in background
+    async def run_review_background():
+        try:
+            await pipeline.run_pr_review(
+                repo_full_name,
+                pr_number,
+                pr_title,
+                pr_description
+            )
+        except Exception as e:
+            print(f"Background review failed for PR #{pr_number}: {e}")
+
+    asyncio.create_task(run_review_background())
+    return JSONResponse(status_code=202, content={"status": "accepted", "message": "PR review queued"})
 
 
 # ── Health + metrics endpoints ──────────────────────────────────

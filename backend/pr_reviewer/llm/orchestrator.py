@@ -53,7 +53,12 @@ def initialize(
     circuit_failure_threshold: int   = 5,
     circuit_recovery_timeout:  float = 300.0,  # 5 min
 ) -> None:
-    global _initialized
+    global _providers, _limiters, _circuits, _initialized
+
+    _providers.clear()
+    _limiters.clear()
+    _circuits.clear()
+    _initialized = False
 
     gh_models = github_models or ["gpt-4o", "gpt-4o-mini"]
     nv_models = nvidia_models or ["meta/llama-3.1-70b-instruct"]
@@ -91,11 +96,18 @@ def initialize(
 
 
 async def shutdown() -> None:
+    global _providers, _limiters, _circuits, _initialized
+
     for pkey, provider in _providers.items():
         try:
             await provider.close()
         except Exception as e:
             logger.warning("close_error provider=%s error=%s", pkey, e)
+
+    _providers.clear()
+    _limiters.clear()
+    _circuits.clear()
+    _initialized = False
 
 
 # ── Core: safe single-provider call ────────────────────────────
@@ -137,7 +149,7 @@ async def _call_safe(
 
     # ── Cache check ──────────────────────────────────────────
     if use_cache:
-        cached = _cache.get(request.model, request.messages)
+        cached = _cache.get(provider_key, request.model, request.messages)
         if cached:
             logger.debug("cache_hit provider=%s model=%s", provider_key, request.model)
             _metrics.record(cached)
@@ -185,11 +197,15 @@ async def _call_safe(
         )
     except RuntimeError as e:
         err = str(e)
-        # 429 → set cooldown, return error immediately
         if "429" in err:
-            cooldown_tracker.set_cooldown(provider_key, seconds=120.0)
+            # Parse exact wait seconds from provider error, default 120s
+            import re as _re
+            m = _re.search(r"wait=(\d+)", err)
+            cooldown_secs = int(m.group(1)) + 5 if m else 120.0
+            cooldown_tracker.set_cooldown(provider_key, seconds=float(cooldown_secs))
             logger.warning(
-                "cooldown_triggered provider=%s reason=429", provider_key
+                "cooldown_triggered provider=%s seconds=%s reason=429",
+                provider_key, cooldown_secs,
             )
         response = LLMResponse.from_error(
             provider=provider_key,
@@ -207,7 +223,7 @@ async def _call_safe(
 
     _metrics.record(response)
     if use_cache and response.success:
-        _cache.put(request.model, request.messages, response)
+        _cache.put(provider_key, request.model, request.messages, response)
 
     return response
 

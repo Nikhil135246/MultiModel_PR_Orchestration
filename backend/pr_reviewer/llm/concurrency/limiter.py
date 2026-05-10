@@ -35,20 +35,23 @@ class RateLimiter:
         self._lock = asyncio.Lock()
 
     async def acquire(self) -> None:
-        async with self._lock:
-            now = time.monotonic()
-            while self._timestamps and now - self._timestamps[0] > self.window:
-                self._timestamps.popleft()
+        while True:
+            async with self._lock:
+                now = time.monotonic()
+                while self._timestamps and now - self._timestamps[0] > self.window:
+                    self._timestamps.popleft()
 
-            if len(self._timestamps) >= self.max_calls:
+                if len(self._timestamps) < self.max_calls:
+                    self._timestamps.append(time.monotonic())
+                    return
+
                 sleep_for = self.window - (now - self._timestamps[0]) + 0.1
-                logger.warning(
-                    "rate_limit_wait seconds=%.1f rpm_cap=%d",
-                    sleep_for, self.max_calls,
-                )
-                await asyncio.sleep(sleep_for)
 
-            self._timestamps.append(time.monotonic())
+            logger.warning(
+                "rate_limit_wait seconds=%.1f rpm_cap=%d",
+                sleep_for, self.max_calls,
+            )
+            await asyncio.sleep(sleep_for)
 
     @property
     def current_usage(self) -> int:

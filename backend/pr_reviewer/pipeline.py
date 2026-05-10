@@ -45,7 +45,12 @@ async def run_pr_review(
         return {"status": "error", "reason": "All LLM providers failed"}
 
     print("[REVIEW GENERATED]\n")
-    print(review)
+    import hashlib
+    review_hash = hashlib.sha256(review.encode()).hexdigest()[:12]
+    review_len = len(review)
+    redacted_preview = review[:200].replace("\n", "\\n") + ("..." if review_len > 200 else "")
+    print(f"[Preview] Length: {review_len} chars | Hash: {review_hash}")
+    print(f"[Preview] {redacted_preview}")
     print(f"\n{'='*60}\n")
 
     if config.POST_REVIEW_TO_GITHUB:

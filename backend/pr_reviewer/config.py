@@ -46,21 +46,44 @@ def _parse_models(env_key: str, defaults: str) -> List[str]:
     raw = os.getenv(env_key, defaults)
     return [m.strip() for m in raw.split(",") if m.strip()]
 
+
+def _get_int(env_key: str, default: int) -> int:
+    try:
+        return int(os.getenv(env_key, str(default)))
+    except (TypeError, ValueError):
+        import logging
+        logging.getLogger("pr_reviewer.config").warning(
+            "Invalid value for %s, using default %d", env_key, default
+        )
+        return default
+
+
+def _get_float(env_key: str, default: float) -> float:
+    try:
+        return float(os.getenv(env_key, str(default)))
+    except (TypeError, ValueError):
+        import logging
+        logging.getLogger("pr_reviewer.config").warning(
+            "Invalid value for %s, using default %f", env_key, default
+        )
+        return default
+
+
 GITHUB_MODELS: List[str] = _parse_models("GITHUB_MODELS", "gpt-4o,gpt-4o-mini")
 NVIDIA_MODELS: List[str] = _parse_models("NVIDIA_MODELS", "meta/llama-3.1-70b-instruct")
 
-# ── Concurrency Knobs ───────────────────────────────────────────
+# ── Concurrency Knobs ────────────────────────────────────────────
 
-NVIDIA_RPM_LIMIT: int = int(os.getenv("NVIDIA_RPM_LIMIT", "40"))
-MAX_CONCURRENT_GITHUB: int = int(os.getenv("MAX_CONCURRENT_GITHUB", "20"))
-MAX_CONCURRENT_NVIDIA: int = int(os.getenv("MAX_CONCURRENT_NVIDIA", "10"))
+NVIDIA_RPM_LIMIT: int = _get_int("NVIDIA_RPM_LIMIT", 40)
+MAX_CONCURRENT_GITHUB: int = _get_int("MAX_CONCURRENT_GITHUB", 20)
+MAX_CONCURRENT_NVIDIA: int = _get_int("MAX_CONCURRENT_NVIDIA", 10)
 
 # ── Retry / Circuit Breaker ─────────────────────────────────────
 
-LLM_MAX_RETRIES: int = int(os.getenv("LLM_MAX_RETRIES", "3"))
-LLM_REQUEST_TIMEOUT: float = float(os.getenv("LLM_REQUEST_TIMEOUT", "60"))
-CIRCUIT_FAILURE_THRESHOLD: int = int(os.getenv("CIRCUIT_FAILURE_THRESHOLD", "5"))
-CIRCUIT_RECOVERY_TIMEOUT: float = float(os.getenv("CIRCUIT_RECOVERY_TIMEOUT", "60"))
+LLM_MAX_RETRIES: int = _get_int("LLM_MAX_RETRIES", 3)
+LLM_REQUEST_TIMEOUT: float = _get_float("LLM_REQUEST_TIMEOUT", 60.0)
+CIRCUIT_FAILURE_THRESHOLD: int = _get_int("CIRCUIT_FAILURE_THRESHOLD", 5)
+CIRCUIT_RECOVERY_TIMEOUT: float = _get_float("CIRCUIT_RECOVERY_TIMEOUT", 60.0)
 
 # ── LangSmith Observability ─────────────────────────────────────
 
@@ -70,9 +93,11 @@ LANGSMITH_PROJECT = os.getenv("LANGSMITH_PROJECT", "Multi model ai pr")
 if not GITHUB_TOKEN and not GITHUB_TOKEN_1:
     print("⚠️  No GitHub tokens set. GitHub API & Models API calls will fail.")
 
+# Configure litellm retry/timeout settings unconditionally
+litellm.num_retries = LLM_MAX_RETRIES
+litellm.request_timeout = int(LLM_REQUEST_TIMEOUT)
+
 # Configure LiteLLM to use LangSmith if requested (kept for backward compat)
 if LANGSMITH_TRACING:
     litellm.callbacks = ["langsmith"]
     litellm.project = LANGSMITH_PROJECT
-    litellm.num_retries = LLM_MAX_RETRIES
-    litellm.request_timeout = int(LLM_REQUEST_TIMEOUT)

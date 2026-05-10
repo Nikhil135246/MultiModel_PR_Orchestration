@@ -11,7 +11,12 @@ Usage:
 """
 
 import asyncio
+import sys
 import time
+
+# Force UTF-8 output so emoji in reviews don't crash on Windows console
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # ── Demo Data ────────────────────────────────────────────────────
 

@@ -102,10 +102,16 @@ def _pack_sections(sections: list[str], max_chars: int) -> list[str]:
 
 def _hard_split(text: str, max_chars: int, overlap: int) -> list[str]:
     """Character-level split with overlap — last resort."""
+    if max_chars <= 0:
+        raise ValueError("max_chars must be > 0")
+    if overlap < 0 or overlap >= max_chars:
+        raise ValueError("overlap must be >= 0 and < max_chars")
+
     chunks: list[str] = []
     start = 0
+    step = max_chars - overlap
     while start < len(text):
         end = min(start + max_chars, len(text))
         chunks.append(text[start:end])
-        start = end - overlap if end < len(text) else end
+        start = end if end >= len(text) else end - overlap
     return chunks

@@ -66,7 +66,7 @@ def _attributed_merge(responses: list[LLMResponse]) -> str:
     )
 
     for i, resp in enumerate(responses, 1):
-        parts.append(f"\n---\n")
+        parts.append("\n---\n")
         parts.append(
             f"### Model {i}: `{resp.model}` "
             f"({resp.provider}) — {resp.latency_ms:.0f}ms, "
@@ -132,6 +132,9 @@ def _consensus_merge(responses: list[LLMResponse]) -> str:
     if verdicts:
         consensus_verdict = max(verdicts, key=verdicts.get)
         agreement = verdicts[consensus_verdict] / len(responses) * 100
+        if agreement < 50:
+            consensus_verdict = "COMMENT"
+            agreement = 0
     else:
         consensus_verdict = "COMMENT"
         agreement = 0

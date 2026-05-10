@@ -36,4 +36,4 @@ async def with_watchdog(
         if label:
             msg += f" [{label}]"
         logger.error(msg)
-        raise TimeoutError(msg)
+        raise TimeoutError(msg) from None

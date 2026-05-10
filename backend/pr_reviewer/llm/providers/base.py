@@ -28,7 +28,7 @@ class LLMRequest:
     def with_model(self, model: str) -> "LLMRequest":
         """Return a shallow copy targeting a different model."""
         return LLMRequest(
-            messages=self.messages,
+            messages=list(self.messages),
             model=model,
             temperature=self.temperature,
             max_tokens=self.max_tokens,

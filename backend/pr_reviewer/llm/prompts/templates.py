@@ -12,7 +12,7 @@ You are an expert code reviewer. Analyze the provided PR diff and provide a stru
 
 Format your response EXACTLY as follows:
 
-# PR Review: {pr_title}
+# PR Review
 
 ## Summary
 Brief summary of changes (2-3 sentences)
@@ -58,7 +58,7 @@ from different reviewers for the same PR.  Your job is to:
 
 Format your response EXACTLY as follows:
 
-# PR Review: {pr_title}
+# PR Review
 
 ## Summary
 Brief summary of changes (2-3 sentences)
@@ -96,11 +96,11 @@ class PromptBuilder:
         pr_description: str,
         repo_name: str,
     ) -> list[dict]:
-        system = PR_REVIEW_SYSTEM.replace("{pr_title}", pr_title)
+        system = PR_REVIEW_SYSTEM
         user = (
-            f"Repository: {repo_name}\n"
             f"PR Title: {pr_title}\n"
-            f"PR Description: {pr_description}\n\n"
+            f"PR Description: {pr_description}\n"
+            f"Repository: {repo_name}\n\n"
             f"---DIFF---\n{diff}\n\n"
             "Please review this PR carefully and provide structured feedback."
         )
@@ -137,14 +137,14 @@ class PromptBuilder:
         pr_description: str,
         repo_name: str,
     ) -> list[dict]:
-        system = PR_SYNTHESIS_SYSTEM.replace("{pr_title}", pr_title)
+        system = PR_SYNTHESIS_SYSTEM
         reviews_block = "\n\n---\n\n".join(
             f"### Reviewer {i + 1}\n{r}" for i, r in enumerate(partial_reviews)
         )
         user = (
-            f"Repository: {repo_name}\n"
             f"PR Title: {pr_title}\n"
-            f"PR Description: {pr_description}\n\n"
+            f"PR Description: {pr_description}\n"
+            f"Repository: {repo_name}\n\n"
             f"Below are {len(partial_reviews)} partial reviews from different "
             f"models/chunks. Merge them into one unified review.\n\n"
             f"{reviews_block}"

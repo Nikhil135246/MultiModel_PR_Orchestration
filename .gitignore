@@ -58,3 +58,6 @@ venv/
 
 # Graphify cache
 graphify-out/
+
+# Claude local settings
+.claude/

@@ -28,18 +28,22 @@ class ResponseCache:
     """
 
     def __init__(self, max_size: int = 256, ttl_seconds: float = 600.0):
+        if not isinstance(max_size, int) or max_size <= 0:
+            raise ValueError(f"max_size must be a positive integer, got {max_size}")
+        if not isinstance(ttl_seconds, (int, float)) or ttl_seconds <= 0:
+            raise ValueError(f"ttl_seconds must be a positive number, got {ttl_seconds}")
         self.max_size = max_size
         self.ttl = ttl_seconds
         self._store: dict[str, tuple[float, LLMResponse]] = {}
         self._lock = threading.Lock()
 
     @staticmethod
-    def _make_key(model: str, messages: list[dict]) -> str:
-        raw = json.dumps({"model": model, "messages": messages}, sort_keys=True)
+    def _make_key(provider_key: str, model: str, messages: list[dict]) -> str:
+        raw = json.dumps({"provider": provider_key, "model": model, "messages": messages}, sort_keys=True)
         return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
-    def get(self, model: str, messages: list[dict]) -> Optional[LLMResponse]:
-        key = self._make_key(model, messages)
+    def get(self, provider_key: str, model: str, messages: list[dict]) -> Optional[LLMResponse]:
+        key = self._make_key(provider_key, model, messages)
         with self._lock:
             entry = self._store.get(key)
             if entry is None:
@@ -51,10 +55,10 @@ class ResponseCache:
             logger.debug("cache_hit key=%s model=%s", key, model)
             return resp
 
-    def put(self, model: str, messages: list[dict], response: LLMResponse) -> None:
+    def put(self, provider_key: str, model: str, messages: list[dict], response: LLMResponse) -> None:
         if not response.success:
             return  # don't cache errors
-        key = self._make_key(model, messages)
+        key = self._make_key(provider_key, model, messages)
         with self._lock:
             # Evict oldest if at capacity
             if len(self._store) >= self.max_size:

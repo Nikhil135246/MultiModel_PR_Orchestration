@@ -53,6 +53,9 @@ def setup_from_config() -> None:
     Imports config here to avoid circular imports — config.py loads .env,
     and this function wires everything together.
     """
+    global _selector
+    _selector = ModelSelector()
+
     from .. import config
 
     github_keys: list[tuple[str, str]] = []
@@ -187,22 +190,28 @@ async def _review_multi_chunk(
         logger.error("no models available for chunk review")
         return None
 
-    all_calls: list[tuple[str, LLMRequest]] = []
+    chunk_reviews: dict[int, list[str]] = {i: [] for i in range(len(chunks))}
+
     for ci, chunk in enumerate(chunks):
         messages = PromptBuilder.pr_chunk_review(
             chunk, pr_title, repo_name, ci, len(chunks)
         )
-        for pkey, model in model_pairs:
-            all_calls.append(
-                (pkey, LLMRequest(messages=messages, model=model, max_tokens=2000))
-            )
+        calls = [
+            (pkey, LLMRequest(messages=messages, model=model, max_tokens=2000))
+            for pkey, model in model_pairs
+        ]
+        responses = await run_parallel(
+            calls,
+            strategy=ExecutionStrategy.FIRST_N,
+            first_n=get_first_n(TaskType.PR_CHUNK_REVIEW),
+        )
+        for r in responses:
+            if r.success and r.content.strip():
+                chunk_reviews[ci].append(r.content)
 
-    chunk_responses = await run_parallel(
-        all_calls,
-        strategy=ExecutionStrategy.FIRST_N,
-        first_n=get_first_n(TaskType.PR_CHUNK_REVIEW),
-    )
-    partial_reviews = [r.content for r in chunk_responses if r.success and r.content.strip()]
+    partial_reviews = []
+    for ci in sorted(chunk_reviews.keys()):
+        partial_reviews.extend(chunk_reviews[ci])
 
     if not partial_reviews:
         logger.error("all chunk reviews failed")

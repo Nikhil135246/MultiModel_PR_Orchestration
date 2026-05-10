@@ -74,6 +74,7 @@ class CircuitBreaker:
         self._opened_at: float       = 0.0
         self._total_successes: int   = 0
         self._total_failures: int    = 0
+        self._half_open_probe_in_flight = False
 
         # Rolling window: True = success, False = failure
         self._window: deque[bool] = deque(maxlen=window_size)
@@ -91,9 +92,15 @@ class CircuitBreaker:
 
     def allow_request(self) -> bool:
         s = self.state
-        return s in (CircuitState.CLOSED, CircuitState.DEGRADED, CircuitState.HALF_OPEN)
+        if s in (CircuitState.CLOSED, CircuitState.DEGRADED):
+            return True
+        if s == CircuitState.HALF_OPEN and not self._half_open_probe_in_flight:
+            self._half_open_probe_in_flight = True
+            return True
+        return False
 
     def record_success(self) -> None:
+        self._half_open_probe_in_flight = False
         self._consecutive_failures = 0
         self._total_successes += 1
         self._window.append(True)
@@ -104,11 +111,17 @@ class CircuitBreaker:
             self._update_state_from_window()
 
     def record_failure(self) -> None:
+        if self._state == CircuitState.HALF_OPEN:
+            self._half_open_probe_in_flight = False
+            self._consecutive_failures += 1
+            self._total_failures += 1
+            self._window.append(False)
+            self._trip_open()
+            return
         self._consecutive_failures += 1
         self._total_failures += 1
         self._window.append(False)
         self._update_state_from_window()
-        # Consecutive-failure gate (catches fast bursts before window fills)
         if self._consecutive_failures >= self.failure_threshold:
             self._trip_open()
 
@@ -153,6 +166,11 @@ class CircuitBreaker:
         if s == CircuitState.DEGRADED:
             return 0.5
         return 0.0  # OPEN / HALF_OPEN
+
+    @property
+    def health_state(self) -> str:
+        """Return explicit state string for availability checks."""
+        return self.state.value
 
     @property
     def stats(self) -> dict:

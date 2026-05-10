@@ -87,10 +87,11 @@ def analyze_pr_complexity(
     text = (pr_title + " " + (pr_description or "")).lower()
     words = set(re.findall(r"\b\w+\b", text))
 
-    if words & _SECURITY_KEYWORDS:
+    matched_stems = {stem for stem in _SECURITY_KEYWORDS if any(w.startswith(stem) for w in words)}
+    if matched_stems:
         logger.info(
             "pr_complexity=security matched=%s",
-            words & _SECURITY_KEYWORDS,
+            matched_stems,
         )
         return PRComplexity.SECURITY
 
@@ -148,14 +149,14 @@ class ModelSelector:
 
     def __init__(self):
         self._registry: dict[str, list[str]] = {}
-        # provider_key -> health_score getter (0.0-1.0)
-        self._health_getters: dict[str, Callable[[], float]] = {}
+        # provider_key -> health getter (returns float 0.0-1.0 or tuple(state, score))
+        self._health_getters: dict[str, Callable[[], float | tuple[str, float]]] = {}
 
     def register(
         self,
         provider_key: str,
         models: list[str],
-        health_getter: Callable[[], float] | None = None,
+        health_getter: Callable[[], float | tuple[str, float]] | None = None,
     ) -> None:
         self._registry[provider_key] = models
         if health_getter:
@@ -169,7 +170,11 @@ class ModelSelector:
         getter = self._health_getters.get(provider_key)
         if getter is None:
             return True
-        return getter() > 0.0  # 0.0 means OPEN — skip
+        result = getter()
+        if isinstance(result, tuple):
+            state, _ = result
+            return state != "open"  # HALF_OPEN is available for probing
+        return result > 0.0  # 0.0 means OPEN — skip
 
     def _provider_score(self, provider_key: str) -> float:
         getter = self._health_getters.get(provider_key)

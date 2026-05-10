@@ -45,13 +45,13 @@ class MetricsTracker:
             s.total_calls += 1
             if response.success:
                 s.success_calls += 1
-                s.total_tokens += response.tokens_used
-                s.total_prompt_tokens += response.prompt_tokens
-                s.total_completion_tokens += response.completion_tokens
-                s.total_latency_ms += response.latency_ms
-                s.total_cost_usd += response.cost_usd
             else:
                 s.failed_calls += 1
+            s.total_tokens += response.tokens_used
+            s.total_prompt_tokens += response.prompt_tokens
+            s.total_completion_tokens += response.completion_tokens
+            s.total_latency_ms += response.latency_ms
+            s.total_cost_usd += response.cost_usd
 
     def summary(self) -> dict:
         """Return a serialisable summary of all provider stats."""

@@ -13,16 +13,26 @@ $VenvPip      = Join-Path $BackendPath "mm_agent_py311\Scripts\pip.exe"
 # ----------------------------------------------------------------
 
 function Stop-StaleProcessByPort {
+    [CmdletBinding(SupportsShouldProcess)]
     param([int]$Port)
     $listeners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
     if (-not $listeners) { return }
     $listeners | Select-Object -ExpandProperty OwningProcess -Unique |
-        ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+        ForEach-Object {
+            if ($PSCmdlet.ShouldProcess("PID $_", "Stop process listening on port $Port")) {
+                Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue
+            }
+        }
 }
 
 function Stop-StaleNgrokProcess {
+    [CmdletBinding(SupportsShouldProcess)]
     Get-Process ngrok -ErrorAction SilentlyContinue |
-        ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+        ForEach-Object {
+            if ($PSCmdlet.ShouldProcess("PID $($_.Id)", "Stop ngrok process")) {
+                Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+            }
+        }
 }
 
 function Read-EnvValue {
@@ -87,15 +97,19 @@ if (-not (Test-Path $VenvActivate)) {
 }
 
 # httpx auto-install
-$null = & $VenvPip show httpx 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [INFO] httpx not found - installing..." -ForegroundColor Yellow
-    & $VenvPip install "httpx>=0.27.0" --quiet
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "  [INFO] httpx installed OK." -ForegroundColor Green
-    } else {
-        Write-Host "  [WARN] httpx install failed. App may error on start." -ForegroundColor Yellow
+if (Test-Path $VenvPip) {
+    $null = & $VenvPip show httpx 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [INFO] httpx not found - installing..." -ForegroundColor Yellow
+        & $VenvPip install "httpx>=0.27.0" --quiet
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  [INFO] httpx installed OK." -ForegroundColor Green
+        } else {
+            Write-Host "  [WARN] httpx install failed. App may error on start." -ForegroundColor Yellow
+        }
     }
+} else {
+    Write-Host "  [ERROR] pip not found at $VenvPip. Check venv setup." -ForegroundColor Red
 }
 
 # Kill stale processes

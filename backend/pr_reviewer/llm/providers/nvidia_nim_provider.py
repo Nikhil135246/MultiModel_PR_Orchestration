@@ -11,6 +11,7 @@ The limiter is injected by the orchestrator at startup.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Optional
@@ -41,20 +42,23 @@ class NvidiaProvider(BaseProvider):
             "meta/llama-3.1-8b-instruct",
         ]
         self._client: Optional[httpx.AsyncClient] = None
+        self._client_lock = asyncio.Lock()
 
     # ── lifecycle ────────────────────────────────────────────────
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(
-                base_url=self.base_url,
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=httpx.Timeout(90.0, connect=10.0),
-                limits=httpx.Limits(max_connections=20, max_keepalive_connections=8),
-            )
+            async with self._client_lock:
+                if self._client is None or self._client.is_closed:
+                    self._client = httpx.AsyncClient(
+                        base_url=self.base_url,
+                        headers={
+                            "Authorization": f"Bearer {self.api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        timeout=httpx.Timeout(90.0, connect=10.0),
+                        limits=httpx.Limits(max_connections=20, max_keepalive_connections=8),
+                    )
         return self._client
 
     async def close(self) -> None:
@@ -83,7 +87,30 @@ class NvidiaProvider(BaseProvider):
             resp.raise_for_status()
             data = resp.json()
 
-            content = data["choices"][0]["message"]["content"]
+            if not isinstance(data, dict):
+                logger.error("nvidia_invalid_response type=%s", type(data).__name__)
+                return LLMResponse.from_error(
+                    provider=f"{self.name}:{self.key_id}",
+                    model=request.model,
+                    error="Invalid response: expected JSON object",
+                    task_id=request.task_id,
+                )
+
+            choices = data.get("choices")
+            if not isinstance(choices, list) or not choices:
+                logger.error("nvidia_invalid_response missing choices")
+                return LLMResponse.from_error(
+                    provider=f"{self.name}:{self.key_id}",
+                    model=request.model,
+                    error="Invalid response: missing choices",
+                    task_id=request.task_id,
+                )
+
+            choice = choices[0]
+            message = choice.get("message", {}) if isinstance(choice, dict) else {}
+            content = message.get("content", "") if isinstance(message, dict) else ""
+            finish_reason = choice.get("finish_reason", "stop") if isinstance(choice, dict) else "stop"
+
             usage = data.get("usage", {})
             latency = (time.monotonic() - t0) * 1000
 
@@ -105,14 +132,19 @@ class NvidiaProvider(BaseProvider):
                 prompt_tokens=usage.get("prompt_tokens", 0),
                 completion_tokens=usage.get("completion_tokens", 0),
                 latency_ms=latency,
-                finish_reason=data["choices"][0].get("finish_reason", "stop"),
+                finish_reason=finish_reason,
                 task_id=request.task_id,
             )
 
         except httpx.HTTPStatusError as e:
-            body = e.response.text[:500] if e.response else ""
             status = e.response.status_code
-            logger.error("nvidia_http_error status=%s body=%s", status, body)
+            provider_id = f"{self.name}:{self.key_id}"
+            logger.error(
+                "nvidia_http_error provider=%s model=%s status=%s",
+                provider_id,
+                request.model,
+                status,
+            )
 
             # 410 = model permanently EOL — fail fast, no retry
             if status == 410:
@@ -121,7 +153,7 @@ class NvidiaProvider(BaseProvider):
                     request.model,
                 )
                 return LLMResponse.from_error(
-                    provider=f"{self.name}:{self.key_id}",
+                    provider=provider_id,
                     model=request.model,
                     error=f"Model EOL (410) — {request.model} is no longer available. Remove from NVIDIA_MODELS.",
                     task_id=request.task_id,
@@ -129,12 +161,12 @@ class NvidiaProvider(BaseProvider):
 
             # 429 RPM exhaustion — raise so with_retry fires backoff
             if status == 429:
-                raise RuntimeError(f"NVIDIA 429 rate limit: {body}")
+                raise RuntimeError(f"NVIDIA 429 rate limit: provider={provider_id} model={request.model} status={status}")
 
             return LLMResponse.from_error(
-                provider=f"{self.name}:{self.key_id}",
+                provider=provider_id,
                 model=request.model,
-                error=f"HTTP {status}: {body}",
+                error=f"HTTP {status} from {provider_id} (model={request.model})",
                 task_id=request.task_id,
             )
 
