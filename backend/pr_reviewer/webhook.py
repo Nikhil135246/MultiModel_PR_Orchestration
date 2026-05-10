@@ -36,8 +36,27 @@ async def lifespan(app: FastAPI):
     llm_layer.setup_from_config()
     print(f"🚀 LLM orchestrator ready — {len(llm_layer.get_provider_keys())} provider(s)")
     yield
+
+    # ── Drain in-flight review tasks ────────────────────────────
+    if ACTIVE_REVIEW_TASKS:
+        _log.info("shutdown: waiting for %d active review task(s)…", len(ACTIVE_REVIEW_TASKS))
+        # Give tasks a short grace window to finish naturally
+        _, still_pending = await asyncio.wait(
+            list(ACTIVE_REVIEW_TASKS), timeout=30.0
+        )
+        if still_pending:
+            _log.warning(
+                "shutdown: cancelling %d task(s) that did not finish in time",
+                len(still_pending),
+            )
+            for t in still_pending:
+                t.cancel()
+            # Await cancellations so finally-blocks and semaphore releases run
+            await asyncio.gather(*still_pending, return_exceptions=True)
+
     await llm_layer.shutdown()
     print("🛑 LLM orchestrator shut down")
+
 
 
 # Create FastAPI application instance

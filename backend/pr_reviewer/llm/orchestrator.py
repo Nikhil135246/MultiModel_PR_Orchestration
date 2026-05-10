@@ -121,14 +121,27 @@ async def _call_safe(
 ) -> LLMResponse:
     """
     Full safety stack per call:
-      cooldown gate →
       cache check →
+      cooldown gate →
       circuit gate →
       concurrency limiter →
       per-model watchdog timeout →
       retry with backoff →
       metrics + cache write
     """
+    # ── Cache check ──────────────────────────────────────────
+    # Run before the cooldown gate so a cached response is served
+    # immediately even while the provider is in 429 backoff.
+    if use_cache:
+        cached = _cache.get(
+            provider_key, request.model, request.messages,
+            request.temperature, request.max_tokens,
+        )
+        if cached:
+            logger.debug("cache_hit provider=%s model=%s", provider_key, request.model)
+            _metrics.record(cached)
+            return cached
+
     # ── Cooldown gate ─────────────────────────────────────────
     if cooldown_tracker.is_cooling(provider_key):
         remaining = cooldown_tracker.remaining(provider_key)
@@ -147,14 +160,6 @@ async def _call_safe(
             error=f"Unknown provider: {provider_key}",
             task_id=request.task_id,
         )
-
-    # ── Cache check ──────────────────────────────────────────
-    if use_cache:
-        cached = _cache.get(provider_key, request.model, request.messages)
-        if cached:
-            logger.debug("cache_hit provider=%s model=%s", provider_key, request.model)
-            _metrics.record(cached)
-            return cached
 
     limiter = _limiters.get(provider_key)
     circuit = _circuits.get(provider_key)
@@ -223,7 +228,10 @@ async def _call_safe(
 
     _metrics.record(response)
     if use_cache and response.success:
-        _cache.put(provider_key, request.model, request.messages, response)
+        _cache.put(
+            provider_key, request.model, request.messages, response,
+            request.temperature, request.max_tokens,
+        )
 
     return response
 
