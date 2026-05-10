@@ -12,6 +12,7 @@ import json
 import logging
 import time
 import threading
+from collections import OrderedDict
 from typing import Optional
 
 from ..providers.base import LLMResponse
@@ -21,10 +22,11 @@ logger = logging.getLogger("llm.cache")
 
 class ResponseCache:
     """
-    Thread-safe in-memory LRU-ish cache with TTL expiration.
+    Thread-safe in-memory FIFO cache with TTL expiration.
 
     Keys are hashed from (model, messages).  Only successful responses
-    are cached.
+    are cached.  Eviction is O(1): the oldest-inserted entry is removed
+    when the cache reaches capacity.
     """
 
     def __init__(self, max_size: int = 256, ttl_seconds: float = 600.0):
@@ -34,7 +36,7 @@ class ResponseCache:
             raise ValueError(f"ttl_seconds must be a positive number, got {ttl_seconds}")
         self.max_size = max_size
         self.ttl = ttl_seconds
-        self._store: dict[str, tuple[float, LLMResponse]] = {}
+        self._store: OrderedDict[str, tuple[float, LLMResponse]] = OrderedDict()
         self._lock = threading.Lock()
 
     @staticmethod
@@ -60,10 +62,9 @@ class ResponseCache:
             return  # don't cache errors
         key = self._make_key(provider_key, model, messages)
         with self._lock:
-            # Evict oldest if at capacity
+            # O(1) FIFO eviction — drop the oldest-inserted entry
             if len(self._store) >= self.max_size:
-                oldest_key = min(self._store, key=lambda k: self._store[k][0])
-                del self._store[oldest_key]
+                self._store.popitem(last=False)
             self._store[key] = (time.monotonic(), response)
             logger.debug("cache_put key=%s model=%s", key, model)
 

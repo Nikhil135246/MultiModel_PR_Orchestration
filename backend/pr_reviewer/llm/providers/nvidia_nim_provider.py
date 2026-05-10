@@ -159,9 +159,23 @@ class NvidiaProvider(BaseProvider):
                     task_id=request.task_id,
                 )
 
-            # 429 RPM exhaustion — raise so with_retry fires backoff
+            # 429 RPM exhaustion — parse wait time then raise so with_retry fires backoff
             if status == 429:
-                raise RuntimeError(f"NVIDIA 429 rate limit: provider={provider_id} model={request.model} status={status}")
+                # Prefer Retry-After header; fall back to JSON body field
+                retry_after = e.response.headers.get("Retry-After", "")
+                wait_secs: int = 60  # default
+                if retry_after.isdigit():
+                    wait_secs = int(retry_after)
+                else:
+                    try:
+                        err_body = e.response.json()
+                        wait_secs = int(err_body.get("retry_after_seconds", wait_secs))
+                    except Exception:
+                        pass
+                raise RuntimeError(
+                    f"NVIDIA 429 rate limit: provider={provider_id} model={request.model}"
+                    f" status={status} wait={wait_secs}"
+                ) from e
 
             return LLMResponse.from_error(
                 provider=provider_id,

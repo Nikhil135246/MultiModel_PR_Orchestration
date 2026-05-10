@@ -7,6 +7,7 @@ Startup/shutdown events initialise and tear down the LLM orchestrator.
 
 import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, HTTPException
@@ -20,6 +21,11 @@ from . import pipeline
 
 # Import LLM orchestration layer
 from . import llm as llm_layer
+
+# Strong references to background review tasks (prevents GC mid-run)
+ACTIVE_REVIEW_TASKS: set[asyncio.Task] = set()
+
+_log = logging.getLogger("pr_reviewer.webhook")
 
 
 # ── Lifespan: init / shutdown ───────────────────────────────────
@@ -100,10 +106,19 @@ async def handle_webhook(request: Request):
                 pr_description
             )
         except Exception as e:
-            print(f"Background review failed for PR #{pr_number}: {e}")
+            _log.error("Background review failed for PR #%s: %s", pr_number, e)
 
-    asyncio.create_task(run_review_background())
+    task = asyncio.create_task(run_review_background())
+    ACTIVE_REVIEW_TASKS.add(task)
+
+    def _on_done(t: asyncio.Task) -> None:
+        ACTIVE_REVIEW_TASKS.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            _log.error("review_task_error pr=%s error=%s", pr_number, t.exception())
+
+    task.add_done_callback(_on_done)
     return JSONResponse(status_code=202, content={"status": "accepted", "message": "PR review queued"})
+
 
 
 # ── Health + metrics endpoints ──────────────────────────────────

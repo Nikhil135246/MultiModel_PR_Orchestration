@@ -25,7 +25,7 @@ def _sanitize_response(body: str, max_len: int = 200) -> str:
     if not body:
         return ""
     excerpt = body[:max_len]
-    excerpt = re.sub(r"(ghp_|github_pat_)[a-zA-Z0-9_]{20,}", r"\1[REDACTED]", excerpt)
+    excerpt = re.sub(r"(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[a-zA-Z0-9_]{20,}", "[REDACTED]", excerpt)
     excerpt = re.sub(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", "[EMAIL]", excerpt)
     excerpt = re.sub(r"https?://[^/\s]+/([^/]+)/", r"https://\1/[REPO]", excerpt)
     return excerpt
@@ -187,7 +187,7 @@ class GitHubProvider(BaseProvider):
             if e.response.status_code == 429:
                 m = re.search(r"wait (\d+) second", raw_body)
                 wait_secs = int(m.group(1)) if m else 60
-                raise RuntimeError(f"GitHub 429 rate limit wait={wait_secs}: {safe_body}")
+                raise RuntimeError(f"GitHub 429 rate limit wait={wait_secs}: {safe_body}") from e
 
             return LLMResponse.from_error(
                 provider=f"{self.name}:{self.key_id}",

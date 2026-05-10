@@ -27,6 +27,7 @@ function Stop-StaleProcessByPort {
 
 function Stop-StaleNgrokProcess {
     [CmdletBinding(SupportsShouldProcess)]
+    param()
     Get-Process ngrok -ErrorAction SilentlyContinue |
         ForEach-Object {
             if ($PSCmdlet.ShouldProcess("PID $($_.Id)", "Stop ngrok process")) {

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Optional
 
 from .providers.base import BaseProvider, LLMRequest, LLMResponse
@@ -199,9 +200,8 @@ async def _call_safe(
         err = str(e)
         if "429" in err:
             # Parse exact wait seconds from provider error, default 120s
-            import re as _re
-            m = _re.search(r"wait=(\d+)", err)
-            cooldown_secs = int(m.group(1)) + 5 if m else 120.0
+            m = re.search(r"wait=(\d+)", err)
+            cooldown_secs = int(m.group(1)) + 5 if m else 120
             cooldown_tracker.set_cooldown(provider_key, seconds=float(cooldown_secs))
             logger.warning(
                 "cooldown_triggered provider=%s seconds=%s reason=429",
@@ -277,6 +277,7 @@ async def _run_race(calls, use_cache):
         for pkey, req in calls
     ]
     winner: Optional[LLMResponse] = None
+    last_failure: Optional[LLMResponse] = None
     while tasks:
         done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         tasks = list(pending)
@@ -284,14 +285,20 @@ async def _run_race(calls, use_cache):
             if t.exception():
                 continue
             r = t.result()
-            if isinstance(r, LLMResponse) and r.success:
-                winner = r
-                break
+            if isinstance(r, LLMResponse):
+                if r.success:
+                    winner = r
+                    break
+                else:
+                    last_failure = r
         if winner:
             for t in tasks:
                 t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             break
-    return [winner] if winner else []
+    if winner:
+        return [winner]
+    return [last_failure] if last_failure else []
 
 
 async def _run_first_n(calls, n: int, use_cache):
@@ -319,6 +326,7 @@ async def _run_first_n(calls, n: int, use_cache):
 
     for t in tasks:
         t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
     # If we got fewer than n (some providers failed), return what we have
     return successes
@@ -341,6 +349,7 @@ async def _run_quorum(calls, quorum_size, use_cache):
                 successes.append(r)
     for t in tasks:
         t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
     return successes
 
 

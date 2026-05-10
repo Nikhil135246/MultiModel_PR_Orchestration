@@ -79,10 +79,10 @@ def setup_from_config() -> None:
     gh_models = getattr(config, "GITHUB_MODELS", ["gpt-4o", "gpt-4o-mini"])
     nv_models = getattr(config, "NVIDIA_MODELS", ["meta/llama-3.1-70b-instruct"])
     nvidia_rpm = getattr(config, "NVIDIA_RPM_LIMIT", 40)
-    max_gh = getattr(config, "MAX_CONCURRENT_GITHUB", 20)
-    max_nv = getattr(config, "MAX_CONCURRENT_NVIDIA", 10)
+    max_gh = getattr(config, "MAX_CONCURRENT_GITHUB", 1)    # free-tier safe default
+    max_nv = getattr(config, "MAX_CONCURRENT_NVIDIA", 8)
     circuit_thresh = getattr(config, "CIRCUIT_FAILURE_THRESHOLD", 5)
-    circuit_timeout = getattr(config, "CIRCUIT_RECOVERY_TIMEOUT", 60.0)
+    circuit_timeout = getattr(config, "CIRCUIT_RECOVERY_TIMEOUT", 300.0)  # 5 min
 
     initialize(
         github_keys=github_keys,
