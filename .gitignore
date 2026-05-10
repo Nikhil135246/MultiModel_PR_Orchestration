@@ -55,3 +55,6 @@ venv/
 
 # Docker
 *.pid
+
+# Graphify cache
+graphify-out/
