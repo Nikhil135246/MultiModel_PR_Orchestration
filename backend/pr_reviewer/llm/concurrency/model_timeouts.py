@@ -12,7 +12,7 @@ Tier defaults are driven by env-configurable constants in config.py:
 IMPORTANT — raising LARGE/PREMIUM beyond 300 s requires:
   - Progress indicators so callers know the request is alive
   - Monitoring/alerting on p99 latency
-  - Request queuing so one slow model doesn’t starve others
+  - Request queuing so one slow model doesn't starve others
 """
 
 from __future__ import annotations
