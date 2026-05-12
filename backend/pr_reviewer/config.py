@@ -85,6 +85,25 @@ LLM_REQUEST_TIMEOUT: float = _get_float("LLM_REQUEST_TIMEOUT", 60.0)
 CIRCUIT_FAILURE_THRESHOLD: int = _get_int("CIRCUIT_FAILURE_THRESHOLD", 5)
 CIRCUIT_RECOVERY_TIMEOUT: float = _get_float("CIRCUIT_RECOVERY_TIMEOUT", 60.0)
 
+# ── Tier-Based LLM Timeouts (seconds) ────────────────────────────
+#
+# Timeout hierarchy (highest precedence wins):
+#   1. Per-model explicit entry in MODEL_TIMEOUTS (model_timeouts.py)
+#   2. Keyword-inferred tier timeout below (LIGHTWEIGHT / MEDIUM / PREMIUM)
+#   3. LLM_REQUEST_TIMEOUT — global fallback, also assigned to
+#      litellm.request_timeout at module import time (see bottom of this file).
+#
+# In practice: tier-specific timeout > LLM_REQUEST_TIMEOUT.
+# Set env vars to tune per-deployment without touching code.
+
+LLM_TIMEOUT_LIGHTWEIGHT: int = _get_int("LLM_TIMEOUT_LIGHTWEIGHT", 60)
+LLM_TIMEOUT_MEDIUM:      int = _get_int("LLM_TIMEOUT_MEDIUM",      120)
+# Reasoning / large models: default 300 s — override with LLM_TIMEOUT_PREMIUM.
+# 600 s risks long-blocking requests; raise only after adding progress
+# monitoring, alerts, and request queuing in your infra.
+LLM_TIMEOUT_PREMIUM:     int = _get_int("LLM_TIMEOUT_PREMIUM",     300)
+LLM_TIMEOUT_SECURITY:    int = _get_int("LLM_TIMEOUT_SECURITY",    300)
+
 # ── LangSmith Observability ─────────────────────────────────────
 
 LANGSMITH_TRACING = os.getenv("LANGSMITH_TRACING", "false").lower() in {"1", "true", "yes"}
