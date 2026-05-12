@@ -55,3 +55,9 @@ venv/
 
 # Docker
 *.pid
+
+# Graphify cache
+graphify-out/
+
+# Claude local settings
+.claude/
