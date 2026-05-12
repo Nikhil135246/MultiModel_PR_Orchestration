@@ -85,6 +85,14 @@ LLM_REQUEST_TIMEOUT: float = _get_float("LLM_REQUEST_TIMEOUT", 60.0)
 CIRCUIT_FAILURE_THRESHOLD: int = _get_int("CIRCUIT_FAILURE_THRESHOLD", 5)
 CIRCUIT_RECOVERY_TIMEOUT: float = _get_float("CIRCUIT_RECOVERY_TIMEOUT", 60.0)
 
+# ── Tier-Based LLM Timeouts (seconds) ────────────────────────────
+# Timeouts per model complexity tier to handle slow reasoning models
+
+LLM_TIMEOUT_LIGHTWEIGHT: int = _get_int("LLM_TIMEOUT_LIGHTWEIGHT", 60)
+LLM_TIMEOUT_MEDIUM: int = _get_int("LLM_TIMEOUT_MEDIUM", 120)
+LLM_TIMEOUT_PREMIUM: int = _get_int("LLM_TIMEOUT_PREMIUM", 600)
+LLM_TIMEOUT_SECURITY: int = _get_int("LLM_TIMEOUT_SECURITY", 600)
+
 # ── LangSmith Observability ─────────────────────────────────────
 
 LANGSMITH_TRACING = os.getenv("LANGSMITH_TRACING", "false").lower() in {"1", "true", "yes"}
