@@ -2,15 +2,26 @@
 Per-model timeout registry.
 
 Models are classified into three tiers based on their known inference speed.
-Any model not explicitly listed falls back to the MEDIUM default (120s).
+Any model not explicitly listed falls back to the MEDIUM default.
 
-Classification rules:
-  SMALL  (<= 10B params, mini/lite variants)  -> 60s
-  MEDIUM (mid-size, general purpose)           -> 120s
-  LARGE  (70B+, reasoning, coding giants)      -> 600s
+Tier defaults are driven by env-configurable constants in config.py:
+  SMALL  (<= 10B params, mini/lite variants)  -> LLM_TIMEOUT_LIGHTWEIGHT (default  60 s)
+  MEDIUM (mid-size, general purpose)           -> LLM_TIMEOUT_MEDIUM      (default 120 s)
+  LARGE  (70B+, reasoning, coding giants)      -> LLM_TIMEOUT_PREMIUM     (default 300 s)
+
+IMPORTANT — raising LARGE/PREMIUM beyond 300 s requires:
+  - Progress indicators so callers know the request is alive
+  - Monitoring/alerting on p99 latency
+  - Request queuing so one slow model doesn’t starve others
 """
 
 from __future__ import annotations
+
+from pr_reviewer.config import (
+    LLM_TIMEOUT_LIGHTWEIGHT,
+    LLM_TIMEOUT_MEDIUM,
+    LLM_TIMEOUT_PREMIUM,
+)
 
 # ── Per-model explicit overrides ─────────────────────────────────
 
@@ -25,7 +36,9 @@ MODEL_TIMEOUTS: dict[str, float] = {
     "o1-mini":               120.0,
     "o1":                   300.0,
     "o3-mini":               180.0,
-    "o3":                   600.0,
+    # o3 is a long-running reasoning model; 300 s is the safe default.
+    # Raise LLM_TIMEOUT_PREMIUM (env) only with monitoring + queuing in place.
+    "o3":                   300.0,
 
     # NVIDIA NIM — Meta LLaMA
     "meta/llama-3.1-8b-instruct":   60.0,
@@ -48,15 +61,19 @@ MODEL_TIMEOUTS: dict[str, float] = {
     "moonshotai/kimi-k2.6":   180.0,
 
     # NVIDIA NIM — DeepSeek
-    "deepseek-ai/deepseek-r1":          600.0,
+    # deepseek-r1 is a reasoning model; 300 s matches PREMIUM default.
+    # Raise via LLM_TIMEOUT_PREMIUM env var only with infra safeguards.
+    "deepseek-ai/deepseek-r1":          300.0,
     "deepseek-ai/deepseek-v3":          300.0,
     "deepseek-ai/deepseek-v4-pro":      300.0,
 }
 
-# Tier defaults
-TIMEOUT_SMALL:  float = 60.0
-TIMEOUT_MEDIUM: float = 120.0
-TIMEOUT_LARGE:  float = 600.0
+# Tier defaults — sourced from config.py env-configurable constants.
+# Override at runtime via LLM_TIMEOUT_LIGHTWEIGHT / LLM_TIMEOUT_MEDIUM /
+# LLM_TIMEOUT_PREMIUM environment variables.
+TIMEOUT_SMALL:  float = float(LLM_TIMEOUT_LIGHTWEIGHT)   # default  60 s
+TIMEOUT_MEDIUM: float = float(LLM_TIMEOUT_MEDIUM)         # default 120 s
+TIMEOUT_LARGE:  float = float(LLM_TIMEOUT_PREMIUM)        # default 300 s
 
 # Keyword patterns for auto-classification of unknown models
 _SMALL_KEYWORDS  = ("mini", "small", "lite", "8b", "7b", "3b", "1b")
